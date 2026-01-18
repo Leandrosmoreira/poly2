@@ -2,10 +2,14 @@
 Enhanced logging and console output module.
 
 Provides rich console output with colors, progress indicators, and better formatting.
+NÍVEL 1: DEBUG global configurável via env.
 """
 
+import os
 import logging
 import sys
+from pathlib import Path
+from logging.handlers import RotatingFileHandler
 from typing import Optional
 
 # Try to import rich for better console output, fallback to basic logging
@@ -28,43 +32,80 @@ except ImportError:
     Text = None
     box = None
 
+# Configuração via environment variables
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+LOG_FILE = os.getenv("LOG_FILE", "logs/bot.log")
+LOG_MAX_BYTES = int(os.getenv("LOG_MAX_BYTES", "10485760"))  # 10MB
+LOG_BACKUP_COUNT = int(os.getenv("LOG_BACKUP_COUNT", "5"))
+
 
 def setup_logging(verbose: bool = False, use_rich: bool = True) -> logging.Logger:
     """
     Set up logging with optional rich formatting.
+    NÍVEL 1: DEBUG global configurável via env.
     
     Args:
-        verbose: Enable verbose (DEBUG) logging
+        verbose: Enable verbose (DEBUG) logging (deprecated, use LOG_LEVEL env)
         use_rich: Use rich console formatting if available
         
     Returns:
         Configured logger instance
     """
-    level = logging.DEBUG if verbose else logging.INFO
+    # Determinar nível de log
+    if verbose or LOG_LEVEL == "DEBUG":
+        level = logging.DEBUG
+    else:
+        level = getattr(logging, LOG_LEVEL, logging.INFO)
     
+    # Garantir que diretório de logs existe
+    log_path = Path(LOG_FILE)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    
+    # Formato detalhado para arquivo
+    detailed_format = (
+        '%(asctime)s | %(levelname)-8s | %(name)s | '
+        '%(funcName)s:%(lineno)d | %(message)s'
+    )
+    
+    # Handler para arquivo (sempre DEBUG para capturar tudo)
+    file_handler = RotatingFileHandler(
+        LOG_FILE,
+        maxBytes=LOG_MAX_BYTES,
+        backupCount=LOG_BACKUP_COUNT
+    )
+    file_handler.setLevel(logging.DEBUG)
+    file_handler.setFormatter(logging.Formatter(detailed_format))
+    
+    # Handler para console
+    console_level = level
     if use_rich and RICH_AVAILABLE:
         console = Console(stderr=True)
-        handler = RichHandler(
+        console_handler = RichHandler(
             console=console,
             show_time=True,
             show_path=False,
             rich_tracebacks=True,
             markup=True,
         )
-        handler.setLevel(level)
+        console_handler.setLevel(console_level)
         
-        logging.basicConfig(
-            level=level,
-            format="%(message)s",
-            datefmt="[%X]",
-            handlers=[handler],
-        )
+        # Configurar root logger com ambos handlers
+        root_logger = logging.getLogger()
+        root_logger.setLevel(logging.DEBUG)  # Root sempre DEBUG para capturar tudo
+        root_logger.addHandler(file_handler)
+        root_logger.addHandler(console_handler)
     else:
-        logging.basicConfig(
-            level=level,
-            format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-            datefmt='%Y-%m-%d %H:%M:%S',
-        )
+        # Formato simples para console
+        console_format = '%(asctime)s | %(levelname)-8s | %(message)s'
+        console_handler = logging.StreamHandler()
+        console_handler.setLevel(console_level)
+        console_handler.setFormatter(logging.Formatter(console_format))
+        
+        # Configurar root logger
+        root_logger = logging.getLogger()
+        root_logger.setLevel(logging.DEBUG)
+        root_logger.addHandler(file_handler)
+        root_logger.addHandler(console_handler)
     
     # Suppress noisy HTTP logs
     logging.getLogger("httpx").setLevel(logging.WARNING)

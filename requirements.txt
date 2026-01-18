@@ -1,11 +1,7 @@
-# AMM Delta-Neutral Strategy Backtest
-# Polymarket SOL 15-min Markets
-# Requirements
-
-# HTTP client
+# HTTP Client
 httpx>=0.25.0
 
-# Data manipulation
+# Data Manipulation
 pandas>=2.0.0
 numpy>=1.24.0
 
@@ -13,16 +9,26 @@ numpy>=1.24.0
 matplotlib>=3.7.0
 seaborn>=0.12.0
 
-# Utilities
-python-dateutil>=2.8.2
+# WebSocket
+websockets>=12.0
+
+# Environment Variables
+python-dotenv>=1.0.0
+
+# Progress Bars
 tqdm>=4.65.0
 
-# Statistics
+# YAML (para LTM policy)
+pyyaml>=6.0
+
+# Rich (para console output colorido - opcional mas recomendado)
+rich>=13.0.0
+
+# Date utilities
+python-dateutil>=2.8.2
+
+# Scientific computing (para backtest)
 scipy>=1.11.0
 
-# Data storage
-pyarrow>=14.0.0  # For parquet support
-
-# Optional: Jupyter notebooks
-jupyter>=1.0.0
-ipykernel>=6.0.0
+# Async support
+aiohttp>=3.9.0

@@ -17,6 +17,13 @@ from enum import Enum
 
 logger = logging.getLogger(__name__)
 
+# Import structured logger se disponível
+try:
+    from ..structured_logger import get_structured_logger
+    structured_logger = get_structured_logger()
+except ImportError:
+    structured_logger = None
+
 
 class OrderStatus(Enum):
     PENDING = "pending"
@@ -222,8 +229,18 @@ class OrderManager:
                 # Remover do pool
                 del self.pre_signed_pool[key]
 
+                # Verificar status retornado (MockClobClient pode retornar "filled" imediatamente)
+                result_status = result.get("status", "").lower()
+                filled_size = result.get("filled_size", result.get("original_size", pre_signed.size))
+                
+                # Determinar status inicial
+                if result_status == "filled":
+                    initial_status = OrderStatus.FILLED
+                else:
+                    initial_status = OrderStatus.SUBMITTED
+
                 # Adicionar às ativas
-                self.active_orders[order_id] = Order(
+                order = Order(
                     id=order_id,
                     market_id="",  # Preencher depois
                     token=token,
@@ -231,12 +248,30 @@ class OrderManager:
                     price=price,
                     size=pre_signed.size,
                     order_type="GTC",
-                    status=OrderStatus.SUBMITTED,
+                    status=initial_status,
                     submitted_at=time.time(),
+                    filled_size=filled_size if result_status == "filled" else 0.0,
                 )
+                
+                self.active_orders[order_id] = order
 
                 self.orders_submitted += 1
                 logger.debug(f"Submitted pre-signed order: {order_id}")
+                
+                # Log estruturado
+                if structured_logger:
+                    structured_logger.log_order(
+                        action="CREATED",
+                        side=side,
+                        price=price,
+                        size=pre_signed.size,
+                        order_id=order_id,
+                        market_id=""
+                    )
+                
+                # Se já está filled, processar imediatamente
+                if result_status == "filled":
+                    self.update_order_status(order_id, OrderStatus.FILLED, filled_size)
 
                 return order_id
 
@@ -278,7 +313,17 @@ class OrderManager:
             order_id = result.get("orderID") or result.get("order_id")
 
             if order_id:
-                self.active_orders[order_id] = Order(
+                # Verificar status retornado (MockClobClient pode retornar "filled" imediatamente)
+                result_status = result.get("status", "").lower()
+                filled_size = result.get("filled_size", result.get("original_size", size))
+                
+                # Determinar status inicial
+                if result_status == "filled":
+                    initial_status = OrderStatus.FILLED
+                else:
+                    initial_status = OrderStatus.SUBMITTED
+                
+                order = Order(
                     id=order_id,
                     market_id=market_id,
                     token=token,
@@ -286,10 +331,29 @@ class OrderManager:
                     price=price,
                     size=size,
                     order_type=order_type,
-                    status=OrderStatus.SUBMITTED,
+                    status=initial_status,
                     submitted_at=time.time(),
+                    filled_size=filled_size if result_status == "filled" else 0.0,
                 )
+                
+                self.active_orders[order_id] = order
                 self.orders_submitted += 1
+                
+                # Log estruturado
+                if structured_logger:
+                    structured_logger.log_order(
+                        action="CREATED",
+                        side=side,
+                        price=price,
+                        size=size,
+                        order_id=order_id,
+                        market_id=market_id
+                    )
+                
+                # Se já está filled, processar imediatamente
+                if result_status == "filled":
+                    self.update_order_status(order_id, OrderStatus.FILLED, filled_size)
+                
                 return order_id
 
         except Exception as e:
@@ -306,9 +370,21 @@ class OrderManager:
 
         try:
             self.client.cancel_orders([order_id])
-            self.active_orders[order_id].status = OrderStatus.CANCELLED
+            order = self.active_orders[order_id]
+            order.status = OrderStatus.CANCELLED
             del self.active_orders[order_id]
             self.orders_cancelled += 1
+            
+            # Log estruturado
+            if structured_logger:
+                structured_logger.log_order(
+                    action="CANCELLED",
+                    side=order.side,
+                    price=order.price,
+                    size=order.size,
+                    order_id=order_id,
+                    market_id=order.market_id
+                )
 
             if self.on_cancel:
                 self.on_cancel(order_id)
@@ -353,7 +429,7 @@ class OrderManager:
             return 0
 
     def update_order_status(self, order_id: str, status: OrderStatus, filled_size: float = 0):
-        """Atualiza status de uma ordem (chamado por WebSocket callback)."""
+        """Atualiza status de uma ordem (chamado por WebSocket callback ou após post_order)."""
         if order_id not in self.active_orders:
             return
 
@@ -364,6 +440,10 @@ class OrderManager:
         if status == OrderStatus.FILLED:
             self.orders_filled += 1
             if self.on_fill:
+                # Criar objeto compatível com o que on_fill espera
+                # Adicionar atributos que podem estar faltando
+                if not hasattr(order, 'order_id'):
+                    order.order_id = order.id
                 self.on_fill(order)
             del self.active_orders[order_id]
 

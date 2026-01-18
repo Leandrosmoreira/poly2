@@ -1,49 +1,335 @@
-# AMM Polymarket Backtest
+# Polymarket Trading Bot & Backtest Framework
 
-Sistema completo de **backtesting para estratégia Delta-Neutral** em mercados de 15 minutos do Polymarket, com modelo avançado de liquidez temporal (LTM).
+Sistema completo para **trading em tempo real** e **backtesting** de estratégias Delta-Neutral em mercados binários de 15 minutos do Polymarket (BTC, SOL, etc).
 
 ---
 
-## Índice
+## 📋 Índice
 
-- [O que é este projeto?](#o-que-é-este-projeto)
-- [Como funciona a estratégia](#como-funciona-a-estratégia)
-- [Instalação](#instalação)
-- [Início Rápido](#início-rápido)
-- [Comandos Disponíveis](#comandos-disponíveis)
-- [Configuração](#configuração)
-- [LTM - Liquidity Time Model](#ltm---liquidity-time-model)
+- [Visão Geral](#visão-geral)
+- [Funcionalidades](#funcionalidades)
 - [Estrutura do Projeto](#estrutura-do-projeto)
+- [Instalação](#instalação)
+- [Trading em Tempo Real](#trading-em-tempo-real)
+- [Backtesting](#backtesting)
+- [Configuração](#configuração)
+- [Estratégias](#estratégias)
+- [LTM - Liquidity Time Model](#ltm---liquidity-time-model)
 - [Exemplos de Uso](#exemplos-de-uso)
-- [FAQ](#faq)
 
 ---
 
-## O que é este projeto?
+## 🎯 Visão Geral
 
-Este é um **framework de backtesting** para testar estratégias de arbitragem em mercados binários de 15 minutos do Polymarket (ex: "Solana vai subir ou descer nos próximos 15 min?").
+Este projeto combina:
 
-### Principais funcionalidades:
+1. **Bot de Trading em Tempo Real** (`trading_bot_ltm/`)
+   - Bot 1: Arbitragem simples (taker)
+   - Bot 2: Market Maker (maker)
+   - Suporte para múltiplos mercados
+   - WebSocket em tempo real
 
-- **Backtest completo** com dados históricos ou simulados
-- **Análise de spreads** e oportunidades de arbitragem
-- **Gestão de risco** configurável (exposure, position sizing, stop loss)
-- **LTM (Liquidity Time Model)** - modelo que adapta o trading baseado no tempo restante do mercado
-- **Métricas de performance** (Sharpe, drawdown, win rate, etc.)
-- **Relatórios visuais** com gráficos
+2. **Framework de Backtesting** (`main.py`)
+   - Backtest com dados históricos ou simulados
+   - Análise de performance
+   - Métricas avançadas
+   - Visualizações
 
 ---
 
-## Como funciona a estratégia
+## ✨ Funcionalidades
+
+### Trading em Tempo Real
+- ✅ **Bot de Arbitragem** - Compra YES+NO quando spread < $1.00
+- ✅ **Market Maker Bot** - Cria liquidez, quotes bid/ask
+- ✅ **WebSocket em tempo real** - Atualizações instantâneas
+- ✅ **Gestão de risco** - Stop loss, limites de posição
+- ✅ **LTM (Liquidity Time Model)** - Adapta ao tempo restante
+- ✅ **Multi-mercado** - BTC, SOL, ETH
+- ✅ **Paper trading** - Teste sem risco
+
+### Backtesting
+- ✅ **Backtest básico** - Estratégia simples
+- ✅ **Backtest com LTM** - Modelo temporal avançado
+- ✅ **Coleta de dados** - API do Polymarket
+- ✅ **Análise de spreads** - Estatísticas detalhadas
+- ✅ **Métricas de performance** - Sharpe, drawdown, win rate
+- ✅ **Relatórios visuais** - Gráficos e charts
+
+---
+
+## 📁 Estrutura do Projeto
+
+```
+bot-paper/
+├── trading_bot_ltm/          # Bot de trading em tempo real
+│   ├── simple_arb_bot.py     # Bot 1: Arbitragem
+│   ├── market_maker_bot.py   # Bot 2: Market Maker
+│   ├── config.py             # Configurações
+│   ├── trading.py            # Cliente de trading
+│   ├── risk_manager.py       # Gestão de risco
+│   ├── wss_market.py         # WebSocket client
+│   ├── ltm/                  # Liquidity Time Model
+│   │   ├── collector.py
+│   │   ├── policy.py
+│   │   ├── decay.py
+│   │   └── bandit.py
+│   └── mm/                   # Market Making modules
+│       ├── volatility.py
+│       ├── delta_hedge.py
+│       └── order_manager.py
+│
+├── src/                      # Framework de backtesting
+│   ├── backtest_engine.py
+│   ├── ltm_backtest_engine.py
+│   ├── data_collector.py
+│   ├── market_analyzer.py
+│   ├── metrics.py
+│   ├── visualizer.py
+│   └── ltm/                  # LTM para backtest
+│
+├── config/                   # Configurações
+│   ├── settings.py
+│   ├── risk_params.py
+│   └── ltm_policy.yaml
+│
+├── data/                     # Dados
+│   ├── raw/                  # Dados brutos
+│   ├── processed/            # Dados processados
+│   └── results/              # Resultados
+│
+├── main.py                   # CLI para backtesting
+├── requirements.txt
+└── README.md
+```
+
+---
+
+## 🚀 Instalação
+
+### Requisitos
+- Python 3.9+
+- pip
+
+### Passo a passo
+
+```bash
+# 1. Clone o repositório
+cd /root/bot-paper
+
+# 2. Crie e ative ambiente virtual
+python3 -m venv venv
+source venv/bin/activate
+
+# 3. Instale dependências
+pip install -r requirements.txt
+```
+
+### Dependências principais
+```
+httpx>=0.25.0          # HTTP client
+pandas>=2.0.0          # Data manipulation
+numpy>=1.24.0          # Numerical computing
+matplotlib>=3.7.0      # Visualization
+websockets>=12.0       # WebSocket client
+python-dotenv          # Environment variables
+```
+
+---
+
+## 🤖 Trading em Tempo Real
+
+### Bot 1: Arbitragem Simples
+
+Estratégia: Compra YES + NO quando `Preço YES + Preço NO < $1.00`
+
+```bash
+# Ativar ambiente virtual
+source venv/bin/activate
+
+# Executar bot
+python -m trading_bot_ltm
+```
+
+**Configuração** (`.env` ou `trading_bot_ltm/.env`):
+```env
+POLYMARKET_API_KEY=your_key
+POLYMARKET_API_SECRET=your_secret
+POLYMARKET_PRIVATE_KEY=your_private_key
+POLYMARKET_MARKET_SLUG=btc-updown-15m-1234567890
+TARGET_PAIR_COST=0.99
+ORDER_SIZE=50
+DRY_RUN=true  # Paper trading
+```
+
+### Bot 2: Market Maker
+
+Estratégia: Cria liquidez, quotes bid/ask, ajusta spread por volatilidade
+
+```bash
+# Executar market maker bot
+python -m trading_bot_ltm.market_maker_bot
+```
+
+**Configuração adicional**:
+```env
+MM_BASE_SPREAD=0.02
+MM_MAX_POSITION=100
+MM_REQUOTE_THRESHOLD=0.005
+USE_WSS=true
+```
+
+### Comparação dos Bots
+
+| Aspecto | Bot 1 (Arbitrage) | Bot 2 (Market Maker) |
+|---------|-------------------|----------------------|
+| Tipo | Taker (FOK) | Maker (GTC) |
+| Profit/trade | ~2-4% | ~0.3-1% |
+| Trades/hora | 5-20 | 50-200 |
+| Risco | Baixo | Médio |
+| Capital mínimo | $100 | $500+ |
+| Complexidade | Simples | Avançado |
+
+---
+
+## 📊 Backtesting
+
+### Comandos Disponíveis
+
+```bash
+# Ver todos os comandos
+python main.py --help
+```
+
+### 1. Coletar Dados
+
+```bash
+# Coletar últimos 90 dias de mercados SOL
+python main.py collect --days 90 --asset SOL
+
+# Coletar com histórico de preços
+python main.py collect --days 90 --asset BTC --fetch-prices
+```
+
+### 2. Analisar Dados
+
+```bash
+# Análise padrão
+python main.py analyze
+
+# Com arquivos específicos
+python main.py analyze \
+  --markets data/raw/btc_markets.csv \
+  --prices data/processed/btc_prices.parquet
+```
+
+### 3. Backtest Básico
+
+```bash
+# Backtest simples
+python main.py backtest --capital 5000
+
+# Com parâmetros customizados
+python main.py backtest \
+  --capital 10000 \
+  --spread-threshold -0.02 \
+  --max-exposure 0.8
+```
+
+### 4. Backtest com LTM
+
+```bash
+# LTM básico
+python main.py ltm-backtest --capital 5000
+
+# LTM com bandit learning
+python main.py ltm-backtest \
+  --capital 10000 \
+  --use-bandit \
+  --policy config/ltm_policy.yaml
+```
+
+### 5. Teste Rápido (Dados Simulados)
+
+```bash
+# Teste básico
+python main.py test --capital 5000
+
+# Teste LTM com comparação
+python main.py ltm-test --capital 5000 --n-markets 200
+```
+
+---
+
+## ⚙️ Configuração
+
+### Parâmetros de Risco (`config/risk_params.py`)
+
+```python
+class RiskParams:
+    # Spread
+    MIN_SPREAD_TO_ENTER = -0.02    # YES + NO < 0.98
+    TARGET_SPREAD = -0.03
+    
+    # Posição
+    MAX_PER_MARKET_PCT = 0.15      # 15% do capital
+    MAX_PER_MARKET_USD = 750
+    MIN_ORDER_SIZE = 10
+    
+    # Exposição
+    MAX_TOTAL_EXPOSURE = 0.70      # 70% máximo
+    MAX_ACTIVE_MARKETS = 5
+    
+    # Tempo
+    MIN_TIME_REMAINING = 120       # 2 min antes do fim
+    
+    # Stop Loss
+    STOP_LOSS_PCT = 0.10           # 10%
+```
+
+### Configuração do Bot (`.env`)
+
+```env
+# API
+POLYMARKET_API_KEY=your_key
+POLYMARKET_API_SECRET=your_secret
+POLYMARKET_PRIVATE_KEY=your_private_key
+
+# Mercado
+POLYMARKET_MARKET_SLUG=btc-updown-15m-1234567890
+POLYMARKET_YES_TOKEN_ID=token_id
+POLYMARKET_NO_TOKEN_ID=token_id
+
+# Trading
+TARGET_PAIR_COST=0.99
+ORDER_SIZE=50
+ORDER_TYPE=FOK
+DRY_RUN=true
+
+# Risk
+MAX_DAILY_LOSS=100
+MAX_POSITION_SIZE=500
+MAX_TRADES_PER_DAY=50
+
+# LTM
+USE_LTM=true
+LTM_POLICY_PATH=ltm_policy.yaml
+```
+
+---
+
+## 📈 Estratégias
 
 ### Estratégia Delta-Neutral (Arbitragem)
+
+**Como funciona:**
 
 Em mercados binários do Polymarket:
 - **YES** = aposta que vai subir
 - **NO** = aposta que vai descer
-- No settlement, um paga **$1.00** e outro paga **$0.00**
+- No settlement: um paga **$1.00**, outro paga **$0.00**
 
-**A oportunidade surge quando:**
+**Oportunidade:**
 ```
 Preço YES + Preço NO < $1.00
 ```
@@ -59,266 +345,25 @@ Settlement (qualquer resultado) = $100.00
 Lucro garantido = $3.00 (3.1% ROI)
 ```
 
-### Por que funciona?
+### Market Making
 
-O mercado nem sempre é eficiente. Às vezes a soma dos preços fica abaixo de $1.00, criando oportunidade de arbitragem sem risco direcional.
+**Como funciona:**
 
----
+1. Calcula mid price do mercado
+2. Ajusta spread baseado em volatilidade
+3. Coloca bid e ask simultaneamente
+4. Mantém posição delta-neutral
+5. Re-quota quando preço move
 
-## Instalação
-
-### Requisitos
-- Python 3.9+
-- pip
-
-### Passo a passo
-
-```bash
-# 1. Clone o repositório
-git clone https://github.com/Leandrosmoreira/AMM-Polymarket-Backtest.git
-cd AMM-Polymarket-Backtest
-
-# 2. (Opcional) Crie um ambiente virtual
-python -m venv venv
-source venv/bin/activate  # Linux/Mac
-# ou
-venv\Scripts\activate  # Windows
-
-# 3. Instale as dependências
-pip install -r requirements.txt
-```
-
-### Dependências principais
-```
-pandas>=2.0.0
-numpy>=1.24.0
-matplotlib>=3.7.0
-seaborn>=0.12.0
-httpx>=0.25.0
-pyyaml>=6.0
-tqdm>=4.65.0
-pyarrow>=14.0.0
-```
+**Vantagens:**
+- Mais trades (mais volume)
+- Cria liquidez
+- Menor risco por trade
+- Melhor para mercados líquidos
 
 ---
 
-## Início Rápido
-
-### Teste rápido (30 segundos)
-
-```bash
-# Rodar backtest com dados simulados
-python main.py test --capital 5000
-```
-
-### Teste com LTM (recomendado)
-
-```bash
-# Backtest com Liquidity Time Model
-python main.py ltm-test --capital 5000 --n-markets 200
-```
-
-Isso vai:
-1. Gerar 200 mercados simulados
-2. Rodar o backtest com e sem LTM
-3. Mostrar comparação de performance
-
----
-
-## Comandos Disponíveis
-
-### Visão geral
-
-```bash
-python main.py --help
-```
-
-```
-Comandos disponíveis:
-  collect       Coletar dados da API Polymarket
-  analyze       Analisar dados coletados
-  backtest      Rodar backtest básico
-  test          Teste rápido com dados simulados
-  ltm-backtest  Backtest com LTM (Liquidity Time Model)
-  ltm-test      Teste LTM com dados simulados
-  build-policy  Gerar política LTM a partir de dados
-```
-
----
-
-### 1. `collect` - Coletar Dados
-
-Coleta dados históricos de mercados da API do Polymarket.
-
-```bash
-# Coletar últimos 90 dias
-python main.py collect --days 90
-
-# Coletar com histórico de preços
-python main.py collect --days 90 --fetch-prices
-```
-
-**Parâmetros:**
-| Parâmetro | Padrão | Descrição |
-|-----------|--------|-----------|
-| `--days` | 90 | Dias de histórico |
-| `--fetch-prices` | False | Também baixar preços |
-
-**Saída:**
-- `data/raw/sol_markets.csv` - Lista de mercados
-- `data/processed/all_prices.parquet` - Histórico de preços
-
----
-
-### 2. `analyze` - Analisar Dados
-
-Analisa os dados coletados e mostra estatísticas.
-
-```bash
-# Análise padrão
-python main.py analyze
-
-# Com arquivos específicos
-python main.py analyze --markets data/raw/sol_markets.csv --prices data/processed/all_prices.parquet
-```
-
-**O que mostra:**
-- Distribuição de outcomes (Up vs Down)
-- Estatísticas de volume e liquidez
-- Análise de spreads (média, mediana, percentis)
-- Melhores horários para trading
-
----
-
-### 3. `backtest` - Backtest Básico
-
-Roda o backtest sem LTM (estratégia simples).
-
-```bash
-# Backtest básico
-python main.py backtest --capital 5000
-
-# Com parâmetros customizados
-python main.py backtest \
-  --capital 10000 \
-  --spread-threshold -0.02 \
-  --max-exposure 0.8 \
-  --output results/meu_backtest
-```
-
-**Parâmetros:**
-| Parâmetro | Padrão | Descrição |
-|-----------|--------|-----------|
-| `--capital` | 5000 | Capital inicial em USD |
-| `--spread-threshold` | -0.02 | Spread mínimo para entrar |
-| `--max-exposure` | 0.70 | Exposição máxima do portfólio |
-| `--output` | auto | Diretório de saída |
-
----
-
-### 4. `test` - Teste Rápido
-
-Teste rápido com dados simulados.
-
-```bash
-python main.py test --capital 5000
-```
-
----
-
-### 5. `ltm-backtest` - Backtest com LTM
-
-Backtest avançado usando o Liquidity Time Model.
-
-```bash
-# LTM básico
-python main.py ltm-backtest --capital 5000
-
-# LTM com bandit learning
-python main.py ltm-backtest \
-  --capital 10000 \
-  --use-bandit \
-  --policy config/ltm_policy.yaml
-```
-
-**Parâmetros:**
-| Parâmetro | Padrão | Descrição |
-|-----------|--------|-----------|
-| `--capital` | 5000 | Capital inicial |
-| `--policy` | config/ltm_policy.yaml | Arquivo de política LTM |
-| `--use-decay` | True | Usar modelo de decay |
-| `--use-bandit` | False | Usar auto-tuning por bandit |
-
----
-
-### 6. `ltm-test` - Teste LTM
-
-Teste do LTM com dados simulados + comparação.
-
-```bash
-# Teste padrão
-python main.py ltm-test --capital 5000
-
-# Com mais mercados e bandit
-python main.py ltm-test --capital 10000 --n-markets 500 --use-bandit
-```
-
-**Saída esperada:**
-```
-============================================================
-COMPARISON: LTM vs Base Backtest
-============================================================
-  LTM Return: 12.45%
-  Base Return: 8.23%
-  Improvement: 4.22%
-  LTM Trades: 87
-  Base Trades: 124
-============================================================
-```
-
----
-
-### 7. `build-policy` - Gerar Política LTM
-
-```bash
-# A partir de simulação
-python main.py build-policy --simulate --output config/ltm_policy.yaml
-
-# A partir de dados reais
-python main.py build-policy --data data/ltm_snapshots.parquet
-```
-
----
-
-## Configuração
-
-### Parâmetros de Risco (`config/risk_params.py`)
-
-```python
-class RiskParams:
-    # === SPREAD ===
-    MIN_SPREAD_TO_ENTER = -0.02    # Só entra se YES + NO < 0.98
-    TARGET_SPREAD = -0.03          # Spread ideal
-
-    # === POSIÇÃO ===
-    MAX_PER_MARKET_PCT = 0.15      # Máximo 15% do capital por mercado
-    MAX_PER_MARKET_USD = 750       # Máximo $750 por mercado
-    MIN_ORDER_SIZE = 10            # Mínimo $10 por ordem
-
-    # === EXPOSIÇÃO ===
-    MAX_TOTAL_EXPOSURE = 0.70      # Máximo 70% alocado
-    MAX_ACTIVE_MARKETS = 5         # Máximo 5 simultâneos
-
-    # === TEMPO ===
-    MIN_TIME_REMAINING = 120       # Mínimo 2 min antes do fim
-
-    # === STOP LOSS ===
-    STOP_LOSS_PCT = 0.10           # Stop de 10%
-```
-
----
-
-## LTM - Liquidity Time Model
+## 🕐 LTM - Liquidity Time Model
 
 O LTM adapta o comportamento baseado no **tempo restante** do mercado.
 
@@ -333,110 +378,62 @@ O LTM adapta o comportamento baseado no **tempo restante** do mercado.
 
 ### Por que LTM?
 
-- **Início**: Liquidez ainda se formando
-- **Meio**: Melhor liquidez e spreads
-- **Final**: Risco de não conseguir fechar posição
+- **Início**: Liquidez ainda se formando → conservador
+- **Meio**: Melhor liquidez e spreads → agressivo
+- **Final**: Risco de não conseguir fechar → para trading
 
-### Componentes
+### Usar LTM
 
-| Módulo | Descrição |
-|--------|-----------|
-| `collector.py` | Coleta snapshots por bucket |
-| `features.py` | Estatísticas por bucket |
-| `policy.py` | Regras por bucket |
-| `decay.py` | Modelo de velocidade de melhora do spread |
-| `bandit.py` | Auto-tuning dos parâmetros |
+```bash
+# No bot de trading
+USE_LTM=true
 
----
-
-## Estrutura do Projeto
-
-```
-AMM-Polymarket-Backtest/
-├── config/
-│   ├── settings.py             # Configurações globais
-│   ├── risk_params.py          # Parâmetros de risco
-│   └── ltm_policy.yaml         # Política LTM
-├── src/
-│   ├── backtest_engine.py      # Engine básico
-│   ├── position_manager.py     # Portfolio, Position
-│   ├── risk_manager.py         # Gestão de risco
-│   ├── data_collector.py       # Coleta dados
-│   ├── metrics.py              # Métricas
-│   ├── visualizer.py           # Gráficos
-│   ├── ltm/                    # Módulo LTM
-│   │   ├── collector.py
-│   │   ├── features.py
-│   │   ├── policy.py
-│   │   ├── decay.py
-│   │   └── bandit.py
-│   ├── ltm_risk_manager.py
-│   └── ltm_backtest_engine.py
-├── scripts/
-│   └── build_ltm_policy.py
-├── tests/
-│   ├── test_backtest.py
-│   └── test_ltm.py
-├── data/
-│   ├── raw/
-│   ├── processed/
-│   └── results/
-├── main.py
-└── requirements.txt
+# No backtest
+python main.py ltm-backtest --capital 5000
 ```
 
 ---
 
-## Exemplos de Uso
+## 💡 Exemplos de Uso
 
-### Teste Rápido
-```bash
-python main.py test --capital 5000
-```
+### Pipeline Completo
 
-### LTM Completo
 ```bash
-python main.py build-policy --simulate
-python main.py ltm-test --capital 10000 --n-markets 500
-```
+# 1. Coletar dados
+python main.py collect --days 30 --asset BTC --fetch-prices
 
-### Pipeline com Dados Reais
-```bash
-python main.py collect --days 30 --fetch-prices
+# 2. Analisar
 python main.py analyze
-python main.py ltm-backtest --capital 5000 --use-bandit
+
+# 3. Backtest
+python main.py ltm-backtest --capital 10000 --use-bandit
+
+# 4. Trading em tempo real (paper)
+python -m trading_bot_ltm
 ```
 
-### Uso Programático
-```python
-from src import LTMBacktestEngine
-import pandas as pd
+### Paper Trading
 
-markets_df = pd.read_csv('data/raw/sol_markets.csv')
-prices_df = pd.read_parquet('data/processed/all_prices.parquet')
+```bash
+# Bot de arbitragem em modo paper
+DRY_RUN=true python -m trading_bot_ltm
 
-engine = LTMBacktestEngine(initial_capital=10000, use_bandit=True)
-results = engine.run(markets_df, prices_df)
+# Market maker em modo paper
+DRY_RUN=true python -m trading_bot_ltm.market_maker_bot
+```
 
-print(f"Return: {results['summary']['total_return_pct']:.2f}%")
+### Análise de Logs
+
+```bash
+# Analisar trades do bot
+python -m trading_bot_ltm.analyze_logs logs/
 ```
 
 ---
 
-## FAQ
+## 📊 Métricas
 
-**Preciso de dados reais?**
-Não! Use `python main.py ltm-test` para dados simulados.
-
-**LTM ou backtest normal?**
-LTM é recomendado - adapta ao tempo restante.
-
-**Posso usar para trading real?**
-Este é só backtest. Para trading real, veja [terauss/Polymarket-trading-bot-15min-BTC](https://github.com/terauss/Polymarket-trading-bot-15min-BTC).
-
----
-
-## Métricas
+### Métricas de Performance
 
 | Métrica | Descrição |
 |---------|-----------|
@@ -445,13 +442,24 @@ Este é só backtest. Para trading real, veja [terauss/Polymarket-trading-bot-15
 | Max Drawdown | Maior queda |
 | Win Rate | % trades lucrativos |
 | Profit Factor | Lucros / Perdas |
+| Avg Pair Cost | Custo médio do par YES+NO |
 
 ---
 
-## Licença
+
+## 📝 Notas
+
+- **Paper Trading**: Sempre teste em `DRY_RUN=true` primeiro
+- **Capital Mínimo**: Recomendado $500+ para market making
+- **Latência**: Importante para market making, menos crítico para arbitragem
+- **Múltiplos Mercados**: Bot 2 suporta operar vários mercados simultaneamente
+
+---
+
+## 📄 Licença
 
 MIT License
 
 ---
 
-**Feito com Claude + Leandro - Janeiro 2025**
+**Desenvolvido com Claude + Leandro - Janeiro 2025**

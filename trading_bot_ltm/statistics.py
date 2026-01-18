@@ -2,16 +2,25 @@
 Statistics and performance tracking module for the arbitrage bot.
 
 Tracks trade history, performance metrics, and provides reporting functionality.
+Expandido com timeline de PnL + Inventory.
 """
 
 import json
 import logging
+import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+
+# Import structured logger se disponível
+try:
+    from .structured_logger import get_structured_logger
+    structured_logger = get_structured_logger()
+except ImportError:
+    structured_logger = None
 
 
 @dataclass
@@ -63,6 +72,12 @@ class StatisticsTracker:
         self.trades: List[TradeRecord] = []
         self.log_file = log_file
         self.start_time = datetime.now().isoformat()
+        
+        # Timeline de PnL + Inventory
+        self.pnl_timeline: List[Tuple[float, float]] = []  # [(timestamp, pnl)]
+        self.inventory_timeline: List[Tuple[float, float]] = []  # [(timestamp, inventory)]
+        self.last_snapshot_time = 0.0
+        self.snapshot_interval = 1.0  # Snapshot a cada 1 segundo
         
         # Load existing trades if log file exists
         if log_file and Path(log_file).exists():
@@ -191,6 +206,111 @@ class StatisticsTracker:
             self.start_time = data.get("start_time", self.start_time)
         except Exception as e:
             logger.error(f"Failed to load trade history: {e}")
+    
+    def calculate_pnl(self) -> float:
+        """
+        Calcula PnL atual baseado nos trades.
+        
+        Returns:
+            PnL total em USD
+        """
+        trades_with_profit = [t for t in self.trades if t.actual_profit is not None]
+        return sum(t.actual_profit for t in trades_with_profit if t.actual_profit is not None)
+    
+    def calculate_inventory(self) -> float:
+        """
+        Calcula inventory atual (valor total das posições abertas).
+        
+        Returns:
+            Valor do inventory em USD
+        """
+        # Simplificado: soma dos investimentos de trades não resolvidos
+        open_trades = [t for t in self.trades if t.filled and t.market_result is None]
+        return sum(t.total_investment for t in open_trades)
+    
+    def calculate_win_rate(self) -> float:
+        """Calcula taxa de vitória."""
+        trades_with_profit = [t for t in self.trades if t.actual_profit is not None]
+        if not trades_with_profit:
+            return 0.0
+        winning_trades = len([t for t in trades_with_profit if t.actual_profit and t.actual_profit > 0])
+        return winning_trades / len(trades_with_profit)
+    
+    def record_snapshot(self):
+        """
+        Registra snapshot periódico (PnL + Inventory timeline).
+        Chamar periodicamente (ex: a cada 1 segundo).
+        """
+        now = time.time()
+        
+        # Só registrar se passou o intervalo
+        if now - self.last_snapshot_time < self.snapshot_interval:
+            return
+        
+        self.last_snapshot_time = now
+        
+        pnl = self.calculate_pnl()
+        inventory = self.calculate_inventory()
+        
+        self.pnl_timeline.append((now, pnl))
+        self.inventory_timeline.append((now, inventory))
+        
+        # Log estruturado
+        if structured_logger:
+            stats = self.get_stats()
+            structured_logger.log_snapshot(
+                pnl=pnl,
+                inventory=inventory,
+                total_trades=stats.total_trades,
+                winning_trades=stats.successful_trades,
+                losing_trades=stats.total_trades - stats.successful_trades,
+                win_rate=self.calculate_win_rate(),
+                avg_pair_cost=self._calculate_avg_pair_cost(),
+                active_orders=0  # Será preenchido pelo bot
+            )
+        
+        # Log periódico (INFO)
+        logger.info({
+            "event": "snapshot",
+            "timestamp": now,
+            "pnl": pnl,
+            "inventory": inventory,
+            "total_trades": len(self.trades),
+            "win_rate": self.calculate_win_rate()
+        })
+    
+    def _calculate_avg_pair_cost(self) -> Optional[float]:
+        """Calcula custo médio do par (YES + NO)."""
+        filled_trades = [t for t in self.trades if t.filled]
+        if not filled_trades:
+            return None
+        return sum(t.total_cost for t in filled_trades) / len(filled_trades)
+    
+    def export_timeline(self, filename: Optional[str] = None):
+        """
+        Exporta timeline de PnL + Inventory para análise.
+        
+        Args:
+            filename: Caminho do arquivo (padrão: logs/timeline_YYYYMMDD.json)
+        """
+        if filename is None:
+            date_str = datetime.now().strftime("%Y%m%d")
+            filename = f"logs/timeline_{date_str}.json"
+        
+        data = {
+            "pnl_timeline": self.pnl_timeline,
+            "inventory_timeline": self.inventory_timeline,
+            "trades": [asdict(trade) for trade in self.trades],
+            "start_time": self.start_time
+        }
+        
+        try:
+            Path(filename).parent.mkdir(parents=True, exist_ok=True)
+            with open(filename, "w") as f:
+                json.dump(data, f, indent=2)
+            logger.info(f"Timeline exported to {filename}")
+        except Exception as e:
+            logger.error(f"Failed to export timeline: {e}")
     
     def export_csv(self, output_file: str):
         """Export trade history to CSV file."""

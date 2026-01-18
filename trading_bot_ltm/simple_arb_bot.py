@@ -1018,6 +1018,10 @@ class SimpleArbitrageBot:
                 scan_count += 1
                 logger.info(f"\n[Scan #{scan_count}] {datetime.now().strftime('%H:%M:%S')}")
                 
+                # Snapshot periódico (PnL + Inventory timeline)
+                if self.stats_tracker:
+                    self.stats_tracker.record_snapshot()
+                
                 # Check if market closed
                 if self.get_time_remaining() == "CLOSED":
                     logger.info("\n🚨 Market has closed!")
@@ -1140,9 +1144,17 @@ class SimpleArbitrageBot:
             last_eval = 0.0
             eval_min_interval_s = 0.05  # avoid evaluating too frequently on rapid deltas
             eval_count = 0
+            last_snapshot = 0.0
+            snapshot_interval = 1.0  # Snapshot a cada 1 segundo
 
             try:
                 async for asset_id, event_type in client.run():
+                    # Snapshot periódico (PnL + Inventory timeline)
+                    now = time.time()
+                    if now - last_snapshot >= snapshot_interval:
+                        if self.stats_tracker:
+                            self.stats_tracker.record_snapshot()
+                        last_snapshot = now
                     # Periodic close check
                     if self.get_time_remaining() == "CLOSED":
                         logger.info("\n🚨 Market has closed!")
@@ -1257,6 +1269,26 @@ async def main():
         
         # Register shutdown callback
         def on_shutdown():
+            # Flush and stop fast logger first
+            if hasattr(bot, 'fast_logger'):
+                bot.fast_logger.stop()
+                log_stats = bot.fast_logger.get_stats()
+                logger.info(f"📁 Logs saved: {log_stats['trades_logged']} trades, {log_stats['scans_logged']} scans")
+                logger.info(f"   Trades: {log_stats['trades_file']}")
+                logger.info(f"   Scans:  {log_stats['scans_file']}")
+            
+            # Generate EV Analysis Report
+            try:
+                from .ev_analysis import EVAnalyzer
+                analyzer = EVAnalyzer(log_dir="logs")
+                analysis = analyzer.analyze()
+                if analysis:
+                    logger.info("")
+                    logger.info(analyzer.format_report(analysis))
+            except Exception as e:
+                logger.warning(f"Could not generate EV analysis: {e}")
+            
+            # Original stats tracker
             if bot.stats_tracker:
                 stats = bot.stats_tracker.get_stats()
                 logger.info("\n" + "=" * 70)
@@ -1268,14 +1300,6 @@ async def main():
                 if stats.total_actual_profit > 0:
                     logger.info(f"Total actual profit: ${stats.total_actual_profit:.2f}")
                 logger.info("=" * 70)
-
-            # Flush and stop fast logger
-            if hasattr(bot, 'fast_logger'):
-                bot.fast_logger.stop()
-                log_stats = bot.fast_logger.get_stats()
-                logger.info(f"📁 Logs saved: {log_stats['trades_logged']} trades, {log_stats['scans_logged']} scans")
-                logger.info(f"   Trades: {log_stats['trades_file']}")
-                logger.info(f"   Scans:  {log_stats['scans_file']}")
 
         shutdown_handler.register_callback(on_shutdown)
         

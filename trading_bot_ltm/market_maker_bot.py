@@ -24,8 +24,12 @@ from .mm.volatility import VolatilityEngine
 from .mm.delta_hedge import DeltaHedger
 from .mm.order_manager import OrderManager
 from .fast_logger import FastTradeLogger
+from .structured_logger import get_structured_logger
+from .market_finder import find_all_active_markets, get_market_info
+from .inventory_model import InventoryManager
 
 logger = logging.getLogger(__name__)
+structured_logger = get_structured_logger()
 
 
 @dataclass
@@ -83,6 +87,10 @@ class MarketMakerBot:
         self.volatility = VolatilityEngine(lookback=100)
         self.hedger = DeltaHedger(max_delta=self.max_position * 0.5)
         self.order_manager = OrderManager(self.client)
+        
+        # Inventory Manager
+        initial_cash = float(getattr(settings, 'initial_cash', 10000.0))
+        self.inventory_manager = InventoryManager(initial_cash=initial_cash, log_dir="logs")
 
         # Fast logger
         self.fast_logger = FastTradeLogger(log_dir="logs", buffer_size=10)
@@ -95,6 +103,7 @@ class MarketMakerBot:
         self.last_quote_time = 0.0
         self.quotes_sent = 0
         self.fills = 0
+        self.cycle_count = 0  # Contador de ciclos para logging
 
         logger.info("=" * 60)
         logger.info("  MARKET MAKER BOT (Bot 2)")
@@ -117,6 +126,62 @@ class MarketMakerBot:
             best_ask=0.51,
         )
         logger.info(f"Added market: {market_id}")
+    
+    def add_market_from_slug(self, slug: str) -> bool:
+        """
+        Adiciona um mercado a partir do slug.
+        
+        Args:
+            slug: Market slug (ex: 'btc-updown-15m-1234567890')
+        
+        Returns:
+            True se adicionado com sucesso, False caso contrário
+        """
+        try:
+            market_info = get_market_info(slug)
+            market_id = market_info.get("market_id")
+            yes_token_id = market_info.get("yes_token_id")
+            no_token_id = market_info.get("no_token_id")
+            
+            if not all([market_id, yes_token_id, no_token_id]):
+                logger.error(f"Invalid market info for {slug}")
+                return False
+            
+            self.add_market(market_id, yes_token_id, no_token_id)
+            logger.info(f"✅ Added market from slug: {slug} -> {market_id}")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Error adding market from slug {slug}: {e}")
+            return False
+    
+    def discover_and_add_markets(self, assets: List[str] = None):
+        """
+        Descobre e adiciona mercados ativos automaticamente.
+        
+        Args:
+            assets: Lista de ativos para buscar (default: ['btc', 'eth', 'sol'])
+        """
+        if assets is None:
+            assets = ['btc', 'eth', 'sol']
+        
+        logger.info(f"🔍 Discovering markets for: {', '.join(asset.upper() for asset in assets)}")
+        
+        all_markets = find_all_active_markets()
+        
+        added_count = 0
+        for asset in assets:
+            slug = all_markets.get(asset.lower())
+            if slug:
+                if self.add_market_from_slug(slug):
+                    added_count += 1
+            else:
+                logger.warning(f"⚠️  No active {asset.upper()} 15min market found")
+        
+        logger.info(f"✅ Added {added_count} markets")
+        
+        if added_count == 0:
+            logger.warning("⚠️  No markets added! Bot will not operate.")
 
     async def fetch_orderbook(self, market_id: str) -> Optional[dict]:
         """Busca orderbook do mercado."""
@@ -197,6 +262,75 @@ class MarketMakerBot:
 
         return bid, ask
 
+    def _should_quote(self, market_id: str) -> tuple[bool, str]:
+        """
+        Verifica se deve cotar e retorna (deve_cotar, motivo).
+        NÍVEL 3: Log de decisão (skip reasons).
+        """
+        state = self.markets[market_id]
+        
+        # Verificar delta
+        delta = self.hedger.get_delta(market_id)
+        if abs(delta) > self.max_position * 0.8:
+            return False, f"delta_limit (delta={delta:.2f})"
+        
+        # Verificar inventory (usar inventory real do InventoryManager)
+        state = self.markets.get(market_id)
+        mid_price = state.mid_price if state else 0.5
+        inventory = self.inventory_manager.get_inventory_value(market_id, current_price=mid_price)
+        if abs(inventory) > self.max_position:
+            return False, f"inventory_limit (inventory=${inventory:.2f})"
+        
+        # Verificar volatilidade extrema
+        vol_rec = self.volatility.get_recommendations()
+        if not vol_rec.should_quote:
+            return False, f"volatility_too_high (regime={vol_rec.regime})"
+        
+        # Verificar tempo restante (se disponível)
+        # Por enquanto, sempre permitir
+        
+        return True, "ok"
+    
+    def _log_mm_cycle(self, cycle: int, market_id: str, market_state: MarketState):
+        """
+        Log detalhado de cada ciclo do market maker.
+        NÍVEL 2: Log por ciclo do Market Maker.
+        """
+        mid = market_state.mid_price
+        vol_rec = self.volatility.get_recommendations()
+        vol = vol_rec.volatility_score if hasattr(vol_rec, 'volatility_score') else 0.0
+        vol_regime = vol_rec.regime if hasattr(vol_rec, 'regime') else "unknown"
+        spread = self.base_spread * vol_rec.spread_multiplier
+        bid = market_state.best_bid
+        ask = market_state.best_ask
+        delta = self.hedger.get_delta(market_id)
+        inventory = self.inventory_manager.get_inventory_value(market_id, current_price=mid)
+        
+        logger.debug(
+            f"[MM CYCLE #{cycle}] "
+            f"mid={mid:.4f} | "
+            f"vol={vol:.4f} ({vol_regime}) | "
+            f"base_spread={self.base_spread*100:.2f}% | "
+            f"adjusted_spread={spread*100:.2f}% | "
+            f"bid={bid:.4f} x {self.order_size} | "
+            f"ask={ask:.4f} x {self.order_size} | "
+            f"delta={delta:.2f} | "
+            f"inventory=${inventory:.2f}"
+        )
+        
+        # Log estruturado
+        structured_logger.log_quote(
+            mid=mid,
+            bid=bid,
+            ask=ask,
+            spread=spread,
+            volatility=vol,
+            delta=delta,
+            inventory=inventory,
+            cycle=cycle,
+            volatility_regime=vol_regime
+        )
+
     def should_requote(self, market_id: str) -> bool:
         """Verifica se deve re-quotar (preço moveu além do threshold)."""
         state = self.markets[market_id]
@@ -211,7 +345,29 @@ class MarketMakerBot:
         # Verificar se os quotes atuais estão muito longe dos ideais
         # (Precisaria comparar com os preços das ordens ativas)
         # Por simplicidade, re-quotar a cada N segundos
-        if time.time() - state.last_update > 5.0:
+        time_since_update = time.time() - state.last_update
+        if time_since_update > 5.0:
+            # NÍVEL 4: Log de requote
+            old_mid = state.mid_price
+            new_mid = (new_bid.price + new_ask.price) / 2
+            price_move = abs(new_mid - old_mid) / old_mid if old_mid > 0 else 0
+            
+            logger.info(
+                f"[REQUOTE] price_move={price_move*100:.2f}% "
+                f"> threshold={self.requote_threshold*100:.2f}% | "
+                f"old_price={old_mid:.4f} | "
+                f"new_price={new_mid:.4f} | "
+                f"market_id={market_id}"
+            )
+            
+            structured_logger.log_requote(
+                price_move=price_move,
+                threshold=self.requote_threshold,
+                old_price=old_mid,
+                new_price=new_mid,
+                market_id=market_id
+            )
+            
             return True
 
         return False
@@ -220,10 +376,29 @@ class MarketMakerBot:
         """Envia quotes (bid e ask) para o mercado."""
         state = self.markets[market_id]
 
-        # Verificar se pode quotar
-        vol_rec = self.volatility.get_recommendations()
-        if not vol_rec.should_quote:
-            logger.warning(f"Volatility too high, not quoting: {vol_rec.regime}")
+        # NÍVEL 3: Verificar se deve cotar (com log de skip)
+        should_quote, reason = self._should_quote(market_id)
+        if not should_quote:
+            delta = self.hedger.get_delta(market_id)
+            state = self.markets.get(market_id)
+            mid_price = state.mid_price if state else 0.5
+            inventory = self.inventory_manager.get_inventory_value(market_id, current_price=mid_price)
+            vol_rec = self.volatility.get_recommendations()
+            vol = vol_rec.volatility_score if hasattr(vol_rec, 'volatility_score') else 0.0
+            
+            logger.debug(
+                f"[SKIP] reason={reason} | "
+                f"delta={delta:.2f} | "
+                f"inventory=${inventory:.2f} | "
+                f"vol={vol:.4f}"
+            )
+            
+            structured_logger.log_skip(
+                reason=reason,
+                delta=delta,
+                inventory=inventory,
+                volatility=vol
+            )
             return
 
         # Cancelar quotes existentes
@@ -282,11 +457,35 @@ class MarketMakerBot:
             size_delta=order.filled_size if order.side == "BUY" else -order.filled_size,
             price=order.price,
         )
+        
+        # Atualizar inventory manager
+        self.inventory_manager.update_on_fill(
+            market_id=order.market_id,
+            side=order.side,
+            price=order.price,
+            size=order.filled_size,
+            order_id=order.order_id if hasattr(order, 'order_id') else None,
+        )
 
         # Log
+        delta = self.hedger.get_delta(order.market_id)
+        inventory = self.inventory_manager.get_inventory_value(
+            order.market_id, 
+            current_price=order.price
+        )
         logger.info(
-            f"FILL: {order.side} {order.filled_size:.0f} @ ${order.price:.4f} "
-            f"| Delta: {self.hedger.get_delta(order.market_id):.1f}"
+            f"[FILL] side={order.side} | price={order.price:.4f} | "
+            f"size={order.filled_size:.0f} | order_id={order.order_id} | "
+            f"market_id={order.market_id} | delta={delta:.2f} | inventory=${inventory:.2f}"
+        )
+        
+        # Log estruturado
+        structured_logger.log_fill(
+            side=order.side,
+            price=order.price,
+            size=order.filled_size,
+            order_id=order.order_id if hasattr(order, 'order_id') else str(order),
+            market_id=order.market_id
         )
 
         # Fast log para backtest
@@ -309,17 +508,35 @@ class MarketMakerBot:
             logger.warning(f"URGENT HEDGE NEEDED: {hedge_order}")
 
     async def run_once(self):
-        """Executa um ciclo de market making."""
-        for market_id in self.markets:
-            # Atualizar orderbook
-            await self.fetch_orderbook(market_id)
+        """Executa um ciclo de market making para todos os mercados."""
+        self.cycle_count += 1
+        
+        if not self.markets:
+            logger.warning("No markets configured. Waiting...")
+            await asyncio.sleep(5.0)
+            # Tentar redescobrir mercados
+            self.discover_and_add_markets(assets=['btc', 'eth', 'sol'])
+            return
+        
+        for market_id in list(self.markets.keys()):  # Use list() to avoid dict size change during iteration
+            try:
+                # Atualizar orderbook
+                await self.fetch_orderbook(market_id)
+                
+                state = self.markets[market_id]
+                
+                # NÍVEL 2: Log por ciclo do Market Maker
+                self._log_mm_cycle(self.cycle_count, market_id, state)
 
-            # Verificar se deve re-quotar
-            if self.should_requote(market_id):
-                await self.send_quotes(market_id)
+                # Verificar se deve re-quotar
+                if self.should_requote(market_id):
+                    await self.send_quotes(market_id)
 
-            # Pequeno delay entre mercados
-            await asyncio.sleep(0.1)
+                # Pequeno delay entre mercados
+                await asyncio.sleep(0.1)
+            except Exception as e:
+                logger.error(f"Error processing market {market_id}: {e}")
+                continue
 
     async def run(self, interval_seconds: float = 1.0):
         """Loop principal do market maker."""
@@ -333,6 +550,15 @@ class MarketMakerBot:
         try:
             while self.running:
                 await self.run_once()
+                
+                # Snapshot periódico de inventory (a cada 1 segundo)
+                current_prices = {
+                    m: state.mid_price 
+                    for m, state in self.markets.items()
+                }
+                snapshot = self.inventory_manager.get_snapshot(current_prices)
+                self.inventory_manager.save_snapshot(snapshot)
+                
                 await asyncio.sleep(interval_seconds)
 
         except KeyboardInterrupt:
@@ -341,6 +567,13 @@ class MarketMakerBot:
         finally:
             # Cancelar todas as ordens ao parar
             await self.order_manager.cancel_all()
+            
+            # Exportar timeline de inventory antes de parar
+            try:
+                timeline_file = self.inventory_manager.export_timeline()
+                logger.info(f"Inventory timeline exported to {timeline_file}")
+            except Exception as e:
+                logger.warning(f"Error exporting inventory timeline: {e}")
             self.fast_logger.stop()
 
             # Stats finais
@@ -365,18 +598,32 @@ async def main():
     settings = load_settings()
     setup_logging(verbose=settings.verbose, use_rich=settings.use_rich_output)
 
-    print_header("Market Maker Bot (Bot 2)")
+    print_header("Market Maker Bot (Bot 2) - Multi-Market")
+    
+    # Garantir modo paper trading
+    if not settings.dry_run:
+        logger.warning("⚠️  WARNING: Not in dry_run mode! Setting to paper trading for safety.")
+        settings.dry_run = True
 
     bot = MarketMakerBot(settings)
 
-    # Adicionar mercados
-    # Por enquanto, adicionar um mercado simulado
-    # Em produção, buscar mercados ativos da API
-    bot.add_market(
-        market_id="btc-15m-test",
-        yes_token_id="SIMULATED_YES",
-        no_token_id="SIMULATED_NO",
-    )
+    # Descobrir e adicionar mercados ativos (BTC, ETH, SOL)
+    logger.info("=" * 60)
+    logger.info("  MARKET DISCOVERY")
+    logger.info("=" * 60)
+    bot.discover_and_add_markets(assets=['btc', 'eth', 'sol'])
+    
+    if not bot.markets:
+        logger.error("❌ No markets found! Exiting.")
+        return
+    
+    logger.info("=" * 60)
+    logger.info(f"  OPERATING ON {len(bot.markets)} MARKETS")
+    logger.info("=" * 60)
+    for market_id, state in bot.markets.items():
+        logger.info(f"  - {market_id}")
+    logger.info("=" * 60)
+    logger.info("")
 
     # Rodar
     await bot.run(interval_seconds=1.0)
