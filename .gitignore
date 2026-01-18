@@ -1,13 +1,76 @@
 __pycache__/
 *.pyc
 *.pyo
-data/results/
+*.pyd
+.Python
+
+# Environment files
+.env
+.env.local
+.env.*.local
+trading_bot_ltm/.env
 
 # Runtime files
 trades.json
 *.log
 logs/
 
-# Environment files (use .env.example or .env.paper as templates)
-.env
-trading_bot_ltm/.env
+# Data (opcional - descomente se não quiser commitar dados)
+data/results/
+# data/raw/
+# data/processed/
+
+# Python virtual environment
+venv/
+env/
+ENV/
+.venv
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*.sublime-project
+*.sublime-workspace
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Backups e arquivos grandes
+*.tar.gz
+*.zip
+*.backup
+polymarket-terauss-backup.tar.gz
+
+# Arquivos de teste temporários
+teste.txt
+debug_api.py
+
+# Credenciais e chaves
+*.key
+*.pem
+*.p12
+*.jks
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Coverage reports
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+
+# Pytest
+.pytest_cache/
+.tox/
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
